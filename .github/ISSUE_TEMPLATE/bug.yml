@@ -1,0 +1,46 @@
+name: Bug report
+description: Report a reproducible Handoffs defect
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include provider grants, Codex credentials, prompt contents, or private paths. Report security issues through SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release version or commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Protocol
+        - Daemon
+        - Codex adapter
+        - Project catalog
+        - macOS installer
+        - Provider integration
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Minimal steps and sanitized inputs
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics
+      description: Remove prompts, tokens, usernames, and absolute paths.

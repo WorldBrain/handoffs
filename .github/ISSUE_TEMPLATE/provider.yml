@@ -1,0 +1,38 @@
+name: Provider integration proposal
+description: Propose a service integration or protocol capability
+title: "[provider] "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: provider
+    attributes:
+      label: Provider or service
+    validations:
+      required: true
+  - type: textarea
+    id: auth
+    attributes:
+      label: Provider-owned authentication flow
+      description: Explain how the provider obtains and rotates an opaque delivery grant without delegating OAuth to Handoffs.
+    validations:
+      required: true
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: Requested local capabilities
+      description: For example projects:read, handoffs:create, handoffs:cancel, or status:read.
+    validations:
+      required: true
+  - type: textarea
+    id: queue
+    attributes:
+      label: Durable queue and replay behavior
+      description: Explain claim, lease, acknowledgement, and reconnect behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Data and privacy implications
+    validations:
+      required: true
