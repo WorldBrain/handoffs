@@ -31,12 +31,13 @@ flowchart LR
 ## Project documents
 
 - [Implementation plan](docs/plans/2026-07-31-001-feat-handoffs-bridge-plan.md)
+- [macOS signing and notarization](docs/macos-release.md)
 - [Security policy](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 
 ## Status
 
-The public protocol, daemon, CLI, installer, provider conformance kit, and Memex reference integration are planned as separate delivery units. Follow the repository issues and the linked GitHub Project for progress.
+The public protocol, daemon, CLI, installer, provider conformance kit, and Memex reference integration are planned as separate delivery units. The Swift package and macOS release pipeline are scaffolded now so every tagged release must pass Developer ID signing, Apple notarization, ticket stapling, Gatekeeper assessment, checksum generation, SBOM generation, and provenance attestation. Follow the repository issues and the [Handoffs GitHub Project](https://github.com/orgs/WorldBrain/projects/2) for progress.
 
 ## License
 

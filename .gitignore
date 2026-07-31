@@ -1,4 +1,5 @@
 .build/
+dist/
 .swiftpm/
 DerivedData/
 *.xcodeproj/xcuserdata/
@@ -8,3 +9,7 @@ DerivedData/
 *.sqlite-wal
 *.log
 *.secrets.json
+*.p12
+*.cer
+AuthKey_*.p8
+*.keychain-db
