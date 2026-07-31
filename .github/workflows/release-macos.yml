@@ -1,0 +1,146 @@
+name: Release macOS
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing vX.Y.Z tag to rebuild and notarize
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: macos-release-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Sign, notarize, and publish
+    if: github.repository == 'WorldBrain/handoffs'
+    runs-on: macos-15
+    environment: macos-release
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      APPLE_APPLICATION_SIGNING_IDENTITY: ${{ vars.APPLE_APPLICATION_SIGNING_IDENTITY }}
+      APPLE_INSTALLER_SIGNING_IDENTITY: ${{ vars.APPLE_INSTALLER_SIGNING_IDENTITY }}
+      APPLE_NOTARY_KEY_ID: ${{ vars.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ vars.APPLE_NOTARY_ISSUER_ID }}
+      MACOS_RELEASES_ENABLED: ${{ vars.MACOS_RELEASES_ENABLED }}
+      APPLE_APPLICATION_CERTIFICATE_BASE64: ${{ secrets.APPLE_APPLICATION_CERTIFICATE_BASE64 }}
+      APPLE_APPLICATION_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_APPLICATION_CERTIFICATE_PASSWORD }}
+      APPLE_INSTALLER_CERTIFICATE_BASE64: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_BASE64 }}
+      APPLE_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
+      APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Validate release tag
+        run: |
+          if [[ "$MACOS_RELEASES_ENABLED" != "true" ]]; then
+            echo "macOS releases are disabled until U0 and the release credentials are complete." >&2
+            exit 78
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Release tag must match vX.Y.Z." >&2
+            exit 64
+          fi
+          tag_commit="$(git rev-list -n 1 "$RELEASE_TAG")"
+          if [[ "$tag_commit" != "$(git rev-parse HEAD)" ]]; then
+            echo "Checked-out commit does not match $RELEASE_TAG." >&2
+            exit 65
+          fi
+
+      - name: Build universal binaries
+        run: scripts/release/build-macos.sh --version "$RELEASE_TAG"
+
+      - name: Create temporary signing keychain
+        run: |
+          keychain_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$keychain_password"
+          echo "SIGNING_KEYCHAIN_PASSWORD=$keychain_password" >> "$GITHUB_ENV"
+          echo "SIGNING_KEYCHAIN_PATH=$RUNNER_TEMP/handoffs-signing.keychain-db" >> "$GITHUB_ENV"
+
+      - name: Import Developer ID certificates
+        run: scripts/release/import-certificates.sh
+
+      - name: Sign binaries and installer
+        run: |
+          scripts/release/package-macos.sh \
+            --version "$RELEASE_TAG" \
+            --input-dir dist/build \
+            --output-dir dist/release
+
+      - name: Submit to Apple and staple ticket
+        run: scripts/release/notarize-macos.sh "dist/release/Handoffs-$RELEASE_TAG.pkg"
+
+      - name: Verify release artifact
+        run: scripts/release/verify-macos.sh "dist/release/Handoffs-$RELEASE_TAG.pkg"
+
+      - name: Expand installer for SBOM scan
+        run: pkgutil --expand-full "dist/release/Handoffs-$RELEASE_TAG.pkg" dist/sbom-root
+
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: dist/sbom-root
+          format: spdx-json
+          output-file: dist/release/Handoffs-${{ env.RELEASE_TAG }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Attest build provenance
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4
+        with:
+          subject-path: |
+            dist/release/Handoffs-${{ env.RELEASE_TAG }}.pkg
+            dist/release/Handoffs-${{ env.RELEASE_TAG }}.pkg.sha256
+
+      - name: Attest SBOM
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4
+        with:
+          subject-path: dist/release/Handoffs-${{ env.RELEASE_TAG }}.pkg
+          sbom-path: dist/release/Handoffs-${{ env.RELEASE_TAG }}.spdx.json
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Handoffs-${{ env.RELEASE_TAG }}-macOS
+          path: |
+            dist/release/Handoffs-${{ env.RELEASE_TAG }}.pkg
+            dist/release/Handoffs-${{ env.RELEASE_TAG }}.pkg.sha256
+            dist/release/Handoffs-${{ env.RELEASE_TAG }}.spdx.json
+            dist/release/Handoffs-${{ env.RELEASE_TAG }}.notary-log.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        run: |
+          assets=(
+            "dist/release/Handoffs-$RELEASE_TAG.pkg"
+            "dist/release/Handoffs-$RELEASE_TAG.pkg.sha256"
+            "dist/release/Handoffs-$RELEASE_TAG.spdx.json"
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists and immutable release assets cannot be replaced." >&2
+            exit 65
+          fi
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
+            --verify-tag \
+            --generate-notes \
+            --title "Handoffs $RELEASE_TAG"
+
+      - name: Delete temporary signing keychain
+        if: always()
+        run: scripts/release/cleanup-keychain.sh
